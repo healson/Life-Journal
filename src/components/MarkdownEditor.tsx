@@ -143,11 +143,13 @@ export function MarkdownEditor({ entryId, readOnly }: Props) {
   // 切换日记时，同步内容
   useEffect(() => {
     if (!editor || !entry) return
+    // 全文尚未加载（列表省略了大正文）时不要动编辑器，避免空内容覆盖
+    if (entry.contentOmitted) return
     const current = editor.storage.markdown?.getMarkdown?.() ?? ""
     if (entry.content !== current) {
       editor.commands.setContent(entry.content, false)
     }
-  }, [editor, entry?.id])
+  }, [editor, entry?.id, entry?.contentOmitted])
 
   // 快捷键：Cmd/Ctrl+S 保存（实际上自动保存）
   useEffect(() => {

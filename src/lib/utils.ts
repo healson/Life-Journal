@@ -60,6 +60,8 @@ export function countWords(text: string): number {
 /** Markdown/HTML 转纯文本预览：剥标签、清语法符号、压空白 */
 export function toPlainText(md: string): string {
   return md
+    // 内嵌 base64 图片数据对搜索无意义，且会把纯文本撑到数百 KB
+    .replace(/data:image\/[\w.+-]+;base64,[A-Za-z0-9+/=]+/g, "")
     .replace(/<[^>]*>/g, "")
     .replace(/[#*`>\-_!()\[\]]/g, "")
     .replace(/\n+/g, " ")

@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from sqlalchemy import or_, text
 
 from . import auth as auth_mod
@@ -39,11 +40,14 @@ _ensure_columns()
 _TAG_RE = re.compile(r"<[^>]*>")
 _MD_RE = re.compile(r"[#*`>\-_!()\[\]]")
 _NL_RE = re.compile(r"\n+")
+# 内嵌 base64 图片：混进纯文本既无法搜索，又会把 plain_text 撑到数百 KB
+_B64_IMG_RE = re.compile(r"data:image/[\w.+-]+;base64,[A-Za-z0-9+/=]+")
 
 
 def _to_plain(md: str) -> str:
     """与前端 plainText() 一致的 Markdown → 纯文本转换。"""
-    text = _TAG_RE.sub("", md)
+    text = _B64_IMG_RE.sub("", md)
+    text = _TAG_RE.sub("", text)
     text = _MD_RE.sub("", text)
     text = _NL_RE.sub(" ", text)
     return text.strip()
@@ -73,6 +77,21 @@ def _backfill_plain_text():
         db.close()
 
 
+def _backfill_plain_base64():
+    """一次性数据修复：历史 plain_text 里混进了内嵌 base64 图片数据（单篇可达 600KB+），
+    既让列表响应暴增，也无法用于搜索。按 content 重算为不含图片数据的纯文本。
+    幂等，仅处理仍含有 base64 的记录。"""
+    db = SessionLocal()
+    try:
+        rows = db.query(JournalEntry).filter(JournalEntry.plain_text.contains("base64,")).all()
+        for e in rows:
+            e.plain_text = _to_plain(e.content or "")
+        if rows:
+            db.commit()
+    finally:
+        db.close()
+
+
 def _backfill_date():
     """一次性数据修复：部分创建路径未传 date，导致落库为 NULL，
     AI 检索与日历按日期过滤时这批日记被漏掉（前端列表按 createdAt 展示看不出异常）。
@@ -96,6 +115,7 @@ def _backfill_date():
 
 
 _backfill_plain_text()
+_backfill_plain_base64()
 _backfill_date()
 # 自动定时备份：回填完成后启动，备份的是修复后的数据
 start_backup_thread()
@@ -143,6 +163,12 @@ def _bootstrap_admin_password():
 _bootstrap_admin_password()
 
 app = FastAPI(title="人生记趣录 API", version="1.1.0")
+
+# 列表接口会一次性返回全部日记全文（百篇量级时原始响应 1.7MB+），
+# 手机 WiFi 传输与 WebView 解析都很慢。文本类 JSON 压缩率极高（约 5:1），
+# 开启 gzip 后登录后的数据加载体积大幅下降。必须加在 CORS 之前注册，
+# 让 CORS 处于最外层，否则 304/错误响应会缺 CORS 头。
+app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 # 允许前端（含 vite dev server 5173）跨域访问
 app.add_middleware(

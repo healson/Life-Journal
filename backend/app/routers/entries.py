@@ -1,5 +1,7 @@
 from typing import Optional
 
+import re
+
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
@@ -17,6 +19,14 @@ from ..schemas import (
 )
 
 router = APIRouter(prefix="/api/entries", tags=["entries"])
+
+# 列表接口的体积控制：整本日记的全文一次下发时，个别内嵌 base64 图片的日记
+# 能把响应从几百 KB 撑到数 MB（手机端登录后转圈的主因）。
+# 超过此长度的正文不在列表下发，前端点开时按 id 调 GET /entries/{id} 取全文。
+LIST_CONTENT_LIMIT = 20000
+# 列表里的纯文本（用于关键词搜索）截断长度；同时剔除无意义的 base64 图片数据
+LIST_PLAIN_LIMIT = 5000
+_BASE64_IMG_RE = re.compile(r"data:image/[\w.+-]+;base64,[A-Za-z0-9+/=]+")
 
 
 def _get_owned_entry(db: Session, user: User, entry_id: int) -> JournalEntry:
@@ -76,9 +86,18 @@ def list_entries(
 
     # 逻辑日期分组主要由前端完成，这里按最后更新时间倒序
     rows = query.order_by(JournalEntry.updated_at.desc()).all()
+    out: list[EntryOut] = []
     for row in rows:
         _mask_locked(row)
-    return rows
+        item = EntryOut.model_validate(row)
+        # 纯文本：剔除 base64 图片数据并截断，避免列表体积被图片撑爆（搜索仍可用正文关键词）
+        plain = _BASE64_IMG_RE.sub("", item.plain_text)[:LIST_PLAIN_LIMIT]
+        updates = {"plain_text": plain}
+        if len(item.content) > LIST_CONTENT_LIMIT:
+            updates["content"] = ""
+            updates["content_omitted"] = True
+        out.append(item.model_copy(update=updates))
+    return out
 
 
 @router.post("", response_model=EntryOut, status_code=status.HTTP_201_CREATED)

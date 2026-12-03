@@ -90,6 +90,8 @@ class EntryUpdate(BaseModel):
 class EntryOut(EntryBase):
     id: int
     is_locked: bool = False
+    # 列表接口对超大正文（如内嵌 base64 图片）省略 content，前端据此按 id 懒加载全文
+    content_omitted: bool = False
     created_at: datetime
     updated_at: datetime
 

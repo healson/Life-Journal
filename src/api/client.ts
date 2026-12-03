@@ -172,6 +172,8 @@ function mapEntry(e: any) {
   e.id = String(e.id)
   e.tags = e.tags ?? []
   e.isPinned = e.isPinned ?? e.is_pinned ?? false
+  // 列表接口对超大正文（内嵌 base64 图片）省略 content，点开时再按 id 取全文
+  e.contentOmitted = e.contentOmitted ?? e.content_omitted ?? false
   return e
 }
 
@@ -179,6 +181,9 @@ export function apiListEntries(params: Record<string, string> = {}) {
   const qs = Object.entries(params).filter(([, v]) => v != null && v !== "")
     .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join("&")
   return request<any[]>(`/entries${qs ? `?${qs}` : ""}`).then((list) => list.map(mapEntry))
+}
+export function apiGetEntry(id: string) {
+  return request<any>(`/entries/${id}`).then(mapEntry)
 }
 export function apiCreateEntry(body: EntryPayload) {
   return request<any>("/entries", { method: "POST", body }).then(mapEntry)

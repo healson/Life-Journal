@@ -5,7 +5,7 @@ import { scheduleCalendarSync } from "./lib/calendarBridge"
 import { toPlainText } from "./lib/utils"
 import {
   apiCompleteTodo, apiCreateEntry, apiCreateTodo, apiDeleteEntry, apiDeleteTodo,
-  apiListEntries, apiListTodos, apiLockEntry, apiLogin, apiMe, apiRegister,
+  apiGetEntry, apiListEntries, apiListTodos, apiLockEntry, apiLogin, apiMe, apiRegister,
   apiTogglePin, apiUnlockEntry, apiUpdateEntry, apiUpdateTodo, getToken, setToken,
 } from "./api/client"
 
@@ -16,6 +16,9 @@ function syncCalendar() {
 
 /** 草稿条目的固定 id 标记（不在 entries 数组中） */
 export const DRAFT_ID = "__draft__"
+
+/** selectEntry 的请求序号：快速连点多条省略正文的日记时，只采纳最后一次选择 */
+let selectSeq = 0
 
 interface State {
   isUnlocked: boolean
@@ -74,6 +77,7 @@ function toClient(
     entryType: (e.entry_type ?? "daily") as JournalEntry["entryType"],
     isPinned: !!e.is_pinned,
     isLocked: !!e.is_locked,
+    contentOmitted: !!e.content_omitted,
     date: e.date ?? undefined,
     createdAt: e.created_at,
     updatedAt: e.updated_at,
@@ -250,7 +254,30 @@ export const store = {
   },
 
   // ── Entries ──
-  selectEntry(id: string | null) { state.selectedEntryId = id },
+  /**
+   * 选中日记。列表接口对超大正文省略了 content（contentOmitted），
+   * 此时先按 id 取回全文再切换选中，避免编辑器拿到空正文而把数据覆盖掉。
+   */
+  async selectEntry(id: string | null) {
+    if (!id) {
+      state.selectedEntryId = null
+      return
+    }
+    const target = state.entries.find((e) => e.id === id)
+    if (target?.contentOmitted) {
+      const seq = ++selectSeq
+      try {
+        const full = await apiGetEntry(id)
+        // 期间用户可能已改选别的日记，丢弃过期结果
+        if (seq !== selectSeq) return
+        state.entries = state.entries.map((e) => (e.id === id ? { ...e, ...full, contentOmitted: false } : e))
+      } catch {
+        // 取全文失败（如已锁定）时不切换，保持当前编辑状态
+        return
+      }
+    }
+    state.selectedEntryId = id
+  },
 
   createEntry(data: Partial<JournalEntry>): JournalEntry {
     const tmpId = genId()

@@ -33,6 +33,8 @@ export interface JournalEntry {
   entryType: EntryType
   isPinned: boolean
   isLocked: boolean      // 单篇密码锁定
+  /** 列表接口对超大正文省略了 content，点开时需按 id 拉取全文 */
+  contentOmitted?: boolean
   date?: string          // 自定义日记日期 YYYY-MM-DD，优先级高于 createdAt
   createdAt: string
   updatedAt: string

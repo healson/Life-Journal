@@ -108,6 +108,9 @@ export default function App() {
   // 已锁定且本会话尚未输入密码的日记：右侧显示密码查看页
   const lockedHidden =
     !!selectedEntry?.isLocked && !state.sessionUnlockedIds.includes(selectedEntry.id)
+  // 超大正文（内嵌图片）的日记在列表里省略了 content，全文尚在加载：
+  // 此时绝不挂载编辑器，否则空正文会被自动保存覆盖掉
+  const entryLoadingFull = !!selectedEntry?.contentOmitted
 
   const handleViewChange = (v: View) => {
     setView(v)
@@ -184,6 +187,10 @@ export default function App() {
                 <MobileBackButton onClick={goBackToList} />
                 <LockedEntryView entry={selectedEntry} />
               </div>
+            ) : entryLoadingFull ? (
+              <div className="h-full flex items-center justify-center text-sm text-text-muted">
+                正在加载日记…
+              </div>
             ) : editing ? (
               <div className="relative h-full">
                 <MobileDoneButton onDone={goBackToList} readOnly={searchActive} />
@@ -220,6 +227,10 @@ export default function App() {
                 <div className="flex-1 min-w-0 min-h-0 flex flex-col relative">
                   {lockedHidden && selectedEntry ? (
                     <LockedEntryView entry={selectedEntry} />
+                  ) : entryLoadingFull ? (
+                    <div className="h-full flex items-center justify-center text-sm text-text-muted">
+                      正在加载日记…
+                    </div>
                   ) : editing ? (
                     <MarkdownEditor entryId={state.selectedEntryId!} readOnly={searchActive} />
                   ) : (
