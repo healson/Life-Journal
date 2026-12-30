@@ -36,6 +36,9 @@ ssh.txt
 *.pem
 id_rsa*
 
+# 临时放在工作区的排版/文本草稿（不属于项目代码）
+《获取财色的手段》排版.txt
+
 # 数据库与数据卷
 data/
 backend/app.db

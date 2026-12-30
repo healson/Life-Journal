@@ -1,6 +1,22 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react"
 import type { Editor } from "@tiptap/react"
 
+/** 工具栏底边与光标所在行顶部的距离（px）。默认约两行高，避免压住上面一行影响阅读。 */
+const GAP_KEY = "lj_bar_gap"
+const GAP_DEFAULT = 60
+const GAP_MIN = 16
+const GAP_MAX = 240
+
+function readGap(): number {
+  try {
+    const v = Number(localStorage.getItem(GAP_KEY))
+    if (Number.isFinite(v) && v >= GAP_MIN && v <= GAP_MAX) return v
+  } catch {
+    // 隐私模式等环境下 localStorage 不可用，回落到默认值
+  }
+  return GAP_DEFAULT
+}
+
 /**
  * 光标跟随的浮动工具栏状态：定位、显示/隐藏、「更多」面板开合。
  * scrollBoxRef 由调用方持有（大纲目录也依赖同一滚动容器）。
@@ -18,6 +34,8 @@ export function useFloatingBar(
   const [barPos, setBarPos] = useState<{
     left: number; top: number; barW: number; barH: number; colLeft: number; colWidth: number
   } | null>(null)
+  /** 工具栏与光标行的垂直间距：可拖动调整并记住 */
+  const gapRef = useRef<number>(readGap())
 
   const updateBarPos = useCallback(() => {
     if (!editor || !barRef.current) return
@@ -26,11 +44,12 @@ export function useFloatingBar(
     const b = box.getBoundingClientRect()
     const barW = barRef.current.offsetWidth
     const barH = barRef.current.offsetHeight
-    // 用工具栏自身的视口坐标 → 固定定位：水平居中于光标，优先放在光标上方一行
+    // 用工具栏自身的视口坐标 → 固定定位：水平居中于光标，优先放在光标上方
     const coords = editor.view.coordsAtPos(editor.state.selection.head)
     let left = coords.left - barW / 2
     left = Math.min(Math.max(left, b.left + 8), Math.max(b.left + 8, b.right - barW - 8))
-    let top = coords.top - barH - 8
+    let top = coords.top - barH - gapRef.current
+    // 上方放不下时翻到光标下方
     if (top < b.top + 8) top = coords.bottom + 8
     setBarPos((prev) => {
       const same = prev &&
@@ -83,6 +102,39 @@ export function useFloatingBar(
     if (barShown) updateBarPos()
   }, [barShown, updateBarPos, entryId])
 
+  // ── 拖动把手：上下调整工具栏与光标行的距离，松手后记住 ──
+  const dragRef = useRef<{ startY: number; startGap: number } | null>(null)
+
+  const onBarDragStart = useCallback((e: React.PointerEvent<HTMLElement>) => {
+    e.preventDefault()
+    dragRef.current = { startY: e.clientY, startGap: gapRef.current }
+    e.currentTarget.setPointerCapture(e.pointerId)
+  }, [])
+
+  const onBarDragMove = useCallback(
+    (e: React.PointerEvent<HTMLElement>) => {
+      const d = dragRef.current
+      if (!d) return
+      // 向下拖 → 间距变小（工具栏靠近文字）；向上拖 → 间距变大
+      const next = Math.min(GAP_MAX, Math.max(GAP_MIN, d.startGap - (e.clientY - d.startY)))
+      if (next === gapRef.current) return
+      gapRef.current = next
+      updateBarPos()
+    },
+    [updateBarPos],
+  )
+
+  const onBarDragEnd = useCallback((e: React.PointerEvent<HTMLElement>) => {
+    if (!dragRef.current) return
+    dragRef.current = null
+    try {
+      localStorage.setItem(GAP_KEY, String(Math.round(gapRef.current)))
+    } catch {
+      // 存不下也不影响本次会话使用
+    }
+    e.currentTarget.releasePointerCapture?.(e.pointerId)
+  }, [])
+
   // 点「更多」外部 / Esc 关闭完整面板
   useEffect(() => {
     if (!moreOpen) return
@@ -102,5 +154,8 @@ export function useFloatingBar(
     }
   }, [moreOpen])
 
-  return { barRef, panelRef, barShown, moreOpen, setMoreOpen, barPos, updateBarPos }
+  return {
+    barRef, panelRef, barShown, moreOpen, setMoreOpen, barPos, updateBarPos,
+    onBarDragStart, onBarDragMove, onBarDragEnd,
+  }
 }

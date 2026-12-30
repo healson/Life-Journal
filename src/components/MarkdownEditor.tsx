@@ -12,6 +12,7 @@ import CharacterCount from "@tiptap/extension-character-count"
 import Link from "@tiptap/extension-link"
 import HorizontalRule from "@tiptap/extension-horizontal-rule"
 import { Markdown } from "tiptap-markdown"
+import { GripVertical } from "lucide-react"
 import { ResizableImage } from "../lib/resizableImage"
 import { useEffect, useCallback, useRef, useState } from "react"
 import { ToolBar } from "./ToolBar"
@@ -201,7 +202,7 @@ export function MarkdownEditor({ entryId, readOnly }: Props) {
   const scrollBoxRef = useRef<HTMLDivElement>(null)
   const { outline, outlineOpen, setOutlineOpen, activeOutlineId, jumpTo, handleScroll } =
     useOutline(editor, scrollBoxRef, entryId)
-  const { barRef, panelRef, barShown, moreOpen, setMoreOpen, barPos } =
+  const { barRef, panelRef, barShown, moreOpen, setMoreOpen, barPos, onBarDragStart, onBarDragMove, onBarDragEnd } =
     useFloatingBar(editor, scrollBoxRef, entryId)
 
   // 系统返回：大纲目录展开时先收起
@@ -276,6 +277,19 @@ export function MarkdownEditor({ entryId, readOnly }: Props) {
           style={{ left: barPos?.left ?? -9999, top: barPos?.top ?? -9999 }}
           onMouseDown={(e) => e.preventDefault()}
         >
+          {/* 拖动把手：上下调整工具栏与文字的距离，松手后记住 */}
+          <button
+            type="button"
+            title="上下拖动可调整工具栏离文字的距离"
+            onMouseDown={(e) => e.preventDefault()}
+            onPointerDown={onBarDragStart}
+            onPointerMove={onBarDragMove}
+            onPointerUp={onBarDragEnd}
+            onPointerCancel={onBarDragEnd}
+            className="w-5 self-stretch flex items-center justify-center shrink-0 text-text-muted/40 hover:text-text-muted cursor-ns-resize touch-none rounded-l-full"
+          >
+            <GripVertical className="w-3.5 h-3.5" />
+          </button>
           <CompactToolBar
             editor={editor}
             onSetLink={setLink}
